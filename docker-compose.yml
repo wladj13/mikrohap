@@ -1,0 +1,87 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: mikrotik_postgres
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - mikrotik_net
+
+  backend:
+    build: ./backend
+    container_name: mikrotik_backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+      SECRET_KEY: ${SECRET_KEY}
+      MIKROTIK_IP: ${MIKROTIK_IP}
+      MIKROTIK_USER: ${MIKROTIK_USER}
+      MIKROTIK_PASSWORD: ${MIKROTIK_PASSWORD}
+    depends_on:
+      - postgres
+    networks:
+      - mikrotik_net
+
+  frontend:
+    build: ./frontend
+    container_name: mikrotik_frontend
+    restart: unless-stopped
+    networks:
+      - mikrotik_net
+
+  nginx:
+    image: nginx:alpine
+    container_name: mikrotik_nginx
+    restart: unless-stopped
+    ports:
+      - "8600:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - mikrotik_net
+
+  vpn:
+    image: hwdsl2/ipsec-vpn-server
+    container_name: mikrotik_vpn
+    restart: unless-stopped
+    network_mode: host
+    privileged: true
+    env_file: .env
+    environment:
+      VPN_IPSEC_PSK: ${VPN_IPSEC_PSK}
+      VPN_USER: ${VPN_USER}
+      VPN_PASSWORD: ${VPN_PASSWORD}
+    volumes:
+      - /lib/modules:/lib/modules:ro
+    cap_add:
+      - NET_ADMIN
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: mikrotik_tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./cloudflared/config.yml:/etc/cloudflared/config.yml:ro
+      - ./cloudflared/credentials.json:/etc/cloudflared/credentials.json:ro
+    depends_on:
+      - nginx
+    networks:
+      - mikrotik_net
+
+networks:
+  mikrotik_net:
+    driver: bridge
+
+volumes:
+  postgres_data:

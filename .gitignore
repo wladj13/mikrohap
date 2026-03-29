@@ -1,0 +1,10 @@
+.env
+*.env
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+cloudflared/credentials.json
+cloudflared/*.json
+.DS_Store
+dist/
